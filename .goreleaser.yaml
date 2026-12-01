@@ -1,4 +1,4 @@
-version: 2
+version: 1
 
 builds:
   - id: tokype
@@ -17,7 +17,8 @@ builds:
       - -s -w
 
   - id: tokyport
-    main: ./Tokyport
+    dir: ./Tokyport
+    main: .
     binary: tokyport
     env:
       - CGO_ENABLED=0
@@ -36,18 +37,20 @@ archives:
     ids:
       - tokype
       - tokyport
-    format: tar.gz
+    formats:
+      - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
-        format: zip
+        formats:
+          - zip
     files:
       - README.md
       - License
       - TitanJerboa.md
       - SPEC.md
       - CONTRIBUTING.md
-      - example/*
+      - example/**/*
       - assets/logo.png
 
 checksum:
