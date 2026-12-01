@@ -55,6 +55,11 @@ const (
 
 	AS      TokenType = "AS"
 	INCLUDE TokenType = "INCLUDE"
+
+	AND TokenType = "AND"
+	OR  TokenType = "OR"
+
+	BANG TokenType = "!"
 )
 
 var keywords = map[string]TokenType{
@@ -73,6 +78,8 @@ var keywords = map[string]TokenType{
 	"return":  RETURN,
 	"as":      AS,
 	"include": INCLUDE,
+	"and":     AND,
+	"or":      OR,
 }
 
 func LookupIdent(ident string) TokenType {
