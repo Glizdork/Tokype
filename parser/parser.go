@@ -2,6 +2,7 @@ package parser
 
 import (
 	"Tokype/ast"
+	"Tokype/diagnostic"
 	"Tokype/lexer"
 	"Tokype/token"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 const (
 	_ int = iota
 	LOWEST
+	OR_PRIO
+	AND_PRIO
 	ASSIGN_PRIO
 	SUM_PRIO
 	PRODUCT_PRIO
@@ -35,13 +38,16 @@ var precedences = map[token.TokenType]int{
 	token.LTE:         SUM_PRIO,
 	token.GTE:         SUM_PRIO,
 	token.DOT:         CALL_PRIO,
+	token.AND:         AND_PRIO,
+	token.OR:          OR_PRIO,
 }
 
 type Parser struct {
-	l         *lexer.Lexer
-	curToken  token.Token
-	peekToken token.Token
-	errors    []string
+	l           *lexer.Lexer
+	curToken    token.Token
+	peekToken   token.Token
+	errors      []string
+	diagnostics diagnostic.List
 }
 
 func NewParser(l *lexer.Lexer) *Parser {
@@ -53,6 +59,16 @@ func NewParser(l *lexer.Lexer) *Parser {
 
 func (p *Parser) Errors() []string {
 	return p.errors
+}
+
+func (p *Parser) Diagnostics() []diagnostic.Diagnostic {
+	return p.diagnostics.Items
+}
+
+func (p *Parser) AddError(line, col int, format string, args ...interface{}) {
+	msg := fmt.Sprintf(format, args...)
+	p.errors = append(p.errors, msg)
+	p.diagnostics.Error("", line, col, "%s", msg)
 }
 
 func (p *Parser) nextToken() {
@@ -78,12 +94,8 @@ func (p *Parser) expectPeek(t token.TokenType) bool {
 }
 
 func (p *Parser) peekError(t token.TokenType) {
-	msg := fmt.Sprintf("line %d, column %d: expected next token to be %s, got %s instead",
-		p.peekToken.Line,
-		p.peekToken.Column,
-		t,
-		p.peekToken.Type)
-	p.errors = append(p.errors, msg)
+	p.AddError(p.peekToken.Line, p.peekToken.Column,
+		"expected next token to be '%s', got '%s' instead", t, p.peekToken.Type)
 }
 
 func (p *Parser) ParseProgram() *ast.Program {
@@ -135,31 +147,30 @@ func (p *Parser) parseAssignStatement() ast.Node {
 }
 
 func (p *Parser) parseAssignIndexStatement() ast.Node {
-	varName := p.curToken.Literal
-	p.nextToken()
-	p.nextToken()
+	startLine := p.curToken.Line
+	startCol := p.curToken.Column
 
-	index := p.parseExpression(LOWEST)
+	left := p.parseExpression(LOWEST)
 
-	if !p.expectPeek(token.RBRACKET) {
+	if !p.peekTokenIs(token.ASSIGN) {
 		return nil
 	}
-
-	if !p.expectPeek(token.ASSIGN) {
-		return nil
-	}
+	p.nextToken()
 
 	p.nextToken()
 	value := p.parseExpression(LOWEST)
 
+	idx, ok := left.(*ast.IndexExpression)
+	if !ok {
+		p.AddError(startLine, startCol, "expected index expression")
+		return nil
+	}
+
 	return &ast.AssignIndexStatement{
-		Left: &ast.IndexExpression{
-			Left:  &ast.Identifier{Value: varName},
-			Index: index,
-		},
+		Left:   idx,
 		Value:  value,
-		Line:   p.curToken.Line,
-		Column: p.curToken.Column,
+		Line:   startLine,
+		Column: startCol,
 	}
 }
 
@@ -343,6 +354,17 @@ func (p *Parser) parseExpression(precedence int) ast.Expression {
 			Line:     line,
 			Column:   column,
 		}
+	case token.BANG:
+		line := p.curToken.Line
+		column := p.curToken.Column
+		p.nextToken()
+		right := p.parseExpression(PREFIX_PRIO)
+		leftExp = &ast.PrefixExpression{
+			Operator: "!",
+			Right:    right,
+			Line:     line,
+			Column:   column,
+		}
 	case token.STRING:
 		leftExp = &ast.StringLiteral{Value: p.curToken.Literal}
 	case token.TRUE:
@@ -375,7 +397,8 @@ func (p *Parser) parseExpression(precedence int) ast.Expression {
 			p.nextToken()
 			leftExp = p.parseIndexExpression(leftExp)
 		case token.PLUS, token.MINUS, token.ASTERISK, token.SLASH, token.MODULO,
-			token.EQ, token.NOT_EQ, token.LT, token.GT, token.LTE, token.GTE:
+			token.EQ, token.NOT_EQ, token.LT, token.GT, token.LTE, token.GTE,
+			token.AND, token.OR:
 			p.nextToken()
 			leftExp = p.parseInfixExpression(leftExp)
 		case token.DOT:
@@ -388,8 +411,7 @@ func (p *Parser) parseExpression(precedence int) ast.Expression {
 					Right: ident,
 				}
 			} else {
-				p.errors = append(p.errors, fmt.Sprintf("line %d, column %d: expected identifier after '.'",
-					p.curToken.Line, p.curToken.Column))
+				p.AddError(p.curToken.Line, p.curToken.Column, "expected identifier after '.'")
 				return nil
 			}
 		default:
@@ -504,10 +526,20 @@ func (p *Parser) parseCallExpression(function ast.Expression) ast.Expression {
 func (p *Parser) parseIndexExpression(left ast.Expression) ast.Expression {
 	p.nextToken()
 
-	start := p.parseExpression(LOWEST)
+	var start ast.Expression
+	isSlice := false
 
-	if p.peekTokenIs(token.DOTDOT) {
-		p.nextToken()
+	if p.curTokenIs(token.DOTDOT) {
+		isSlice = true
+	} else {
+		start = p.parseExpression(LOWEST)
+		if p.peekTokenIs(token.DOTDOT) {
+			p.nextToken()
+			isSlice = true
+		}
+	}
+
+	if isSlice {
 		var end ast.Expression
 		if !p.peekTokenIs(token.RBRACKET) {
 			p.nextToken()
@@ -560,47 +592,44 @@ func (p *Parser) parseListLiteral() ast.Expression {
 }
 
 func (p *Parser) parseMapLiteral() ast.Expression {
-	mapLit := &ast.MapLiteral{Pairs: make(map[ast.Expression]ast.Expression)}
-
+	mapLit := &ast.MapLiteral{Pairs: []ast.MapPair{}}
 	if p.peekTokenIs(token.CLOSEMAP) {
 		p.nextToken()
 		return mapLit
 	}
-
 	p.nextToken()
 	key := p.parseExpression(LOWEST)
-
 	if !p.expectPeek(token.MAPEQ) {
 		return nil
 	}
-
 	p.nextToken()
 	value := p.parseExpression(LOWEST)
-	mapLit.Pairs[key] = value
-
+	mapLit.Pairs = append(mapLit.Pairs, ast.MapPair{Key: key, Value: value})
 	for p.peekTokenIs(token.COMMA) {
 		p.nextToken()
 		p.nextToken()
 		key := p.parseExpression(LOWEST)
-
 		if !p.expectPeek(token.MAPEQ) {
 			return nil
 		}
-
 		p.nextToken()
 		value := p.parseExpression(LOWEST)
-		mapLit.Pairs[key] = value
+		mapLit.Pairs = append(mapLit.Pairs, ast.MapPair{Key: key, Value: value})
 	}
-
 	if !p.expectPeek(token.CLOSEMAP) {
 		return nil
 	}
-
 	return mapLit
 }
 
 func (p *Parser) parseForStatement() ast.Node {
 	p.nextToken()
+
+	if !p.curTokenIs(token.IDENT) {
+		p.AddError(p.curToken.Line, p.curToken.Column,
+			"expected identifier after 'for', got '%s'", p.curToken.Type)
+		return nil
+	}
 	varName := p.curToken.Literal
 
 	if !p.expectPeek(token.ASSIGN) {
@@ -622,31 +651,13 @@ func (p *Parser) parseForStatement() ast.Node {
 		p.nextToken()
 		p.nextToken()
 		stepVal = p.parseExpression(LOWEST)
-	}
-
-	init := &ast.AssignStatement{
-		Name:  &ast.Identifier{Value: varName},
-		Value: startVal,
-	}
-
-	condition := &ast.InfixExpression{
-		Left:     &ast.Identifier{Value: varName},
-		Operator: "<=",
-		Right:    endVal,
-	}
-
-	step := ast.Expression(&ast.IntegerLiteral{Value: 1})
-	if stepVal != nil {
-		step = stepVal
-	}
-
-	update := &ast.AssignStatement{
-		Name: &ast.Identifier{Value: varName},
-		Value: &ast.InfixExpression{
-			Left:     &ast.Identifier{Value: varName},
-			Operator: "+",
-			Right:    step,
-		},
+		if stepVal != nil {
+			if !isLiteralStep(stepVal) {
+				p.AddError(p.curToken.Line, p.curToken.Column,
+					"for step must be an integer or float literal (not a variable or expression)")
+				return nil
+			}
+		}
 	}
 
 	if !p.expectPeek(token.COLON) {
@@ -659,6 +670,35 @@ func (p *Parser) parseForStatement() ast.Node {
 	if !p.curTokenIs(token.END) {
 		p.peekError(token.END)
 		return nil
+	}
+
+	operator := "<="
+	if stepIsNegative(stepVal) {
+		operator = ">="
+	}
+	condition := &ast.InfixExpression{
+		Left:     &ast.Identifier{Value: varName},
+		Operator: operator,
+		Right:    endVal,
+	}
+
+	step := ast.Expression(&ast.IntegerLiteral{Value: 1})
+	if stepVal != nil {
+		step = stepVal
+	}
+
+	init := &ast.AssignStatement{
+		Name:  &ast.Identifier{Value: varName},
+		Value: startVal,
+	}
+
+	update := &ast.AssignStatement{
+		Name: &ast.Identifier{Value: varName},
+		Value: &ast.InfixExpression{
+			Left:     &ast.Identifier{Value: varName},
+			Operator: "+",
+			Right:    step,
+		},
 	}
 
 	return &ast.ForStatement{
@@ -705,8 +745,7 @@ func (p *Parser) parseIncludeStatement() ast.Node {
 	p.nextToken()
 
 	if !p.curTokenIs(token.STRING) {
-		p.errors = append(p.errors, fmt.Sprintf("line %d, column %d: expected string after 'include'",
-			p.curToken.Line, p.curToken.Column))
+		p.AddError(p.curToken.Line, p.curToken.Column, "expected string after 'include'")
 		return nil
 	}
 
@@ -718,8 +757,7 @@ func (p *Parser) parseIncludeStatement() ast.Node {
 		p.nextToken()
 
 		if !p.curTokenIs(token.IDENT) {
-			p.errors = append(p.errors, fmt.Sprintf("line %d, column %d: expected identifier after 'as'",
-				p.curToken.Line, p.curToken.Column))
+			p.AddError(p.curToken.Line, p.curToken.Column, "expected identifier after 'as'")
 			return nil
 		}
 		namespace = p.curToken.Literal
@@ -743,4 +781,35 @@ func (p *Parser) curPrecedence() int {
 		return p
 	}
 	return LOWEST
+}
+
+func stepIsNegative(step ast.Expression) bool {
+	if step == nil {
+		return false
+	}
+	if prefix, ok := step.(*ast.PrefixExpression); ok && prefix.Operator == "-" {
+		return true
+	}
+	if intLit, ok := step.(*ast.IntegerLiteral); ok {
+		return intLit.Value < 0
+	}
+	if floatLit, ok := step.(*ast.FloatLiteral); ok {
+		return floatLit.Value < 0
+	}
+	return false
+}
+
+func isLiteralStep(step ast.Expression) bool {
+	switch s := step.(type) {
+	case *ast.IntegerLiteral, *ast.FloatLiteral:
+		return true
+	case *ast.PrefixExpression:
+		if s.Operator == "-" {
+			switch s.Right.(type) {
+			case *ast.IntegerLiteral, *ast.FloatLiteral:
+				return true
+			}
+		}
+	}
+	return false
 }
