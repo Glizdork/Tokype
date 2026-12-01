@@ -1,6 +1,6 @@
 funct main():
     n = 10000000
-    sum = "база"
+    sum = "abc "
     start = get_time()
     for i = 1, n:
         sum = sum + i
