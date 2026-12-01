@@ -1,7 +1,6 @@
 package lexer
 
 import (
-	"Tokype/evaluator"
 	"Tokype/token"
 )
 
@@ -169,6 +168,9 @@ func (l *Lexer) NextToken() token.Token {
 			tok.Type = token.ILLEGAL
 			tok.Literal = string(l.ch)
 		}
+	case '!':
+		tok.Type = token.BANG
+		tok.Literal = "!"
 	case 0:
 		tok.Type = token.EOF
 		tok.Literal = ""
@@ -213,10 +215,10 @@ func (l *Lexer) readString() string {
 
 func (l *Lexer) readIdentifier() string {
 	position := l.position
-	for isLetter(l.ch) {
+	for isLetterOrDigit(l.ch) {
 		l.readChar()
 	}
-	return evaluator.Intern(l.input[position:l.position])
+	return l.input[position:l.position]
 }
 
 func (l *Lexer) readNumber() (string, bool) {
@@ -253,6 +255,10 @@ func (l *Lexer) skipWhitespace() {
 
 func isLetter(ch byte) bool {
 	return 'a' <= ch && ch <= 'z' || 'A' <= ch && ch <= 'Z' || ch == '_'
+}
+
+func isLetterOrDigit(ch byte) bool {
+	return isLetter(ch) || isDigit(ch)
 }
 
 func isDigit(ch byte) bool {
