@@ -1,6 +1,6 @@
 # Tokype Specification
 
-**Version**: 0.0.3
+**Version**: 0.0.4
 
 ## Comments
 
@@ -21,6 +21,8 @@ g = 2.5                          // Float
 h = .5                           // Float
 i = -2                           // Int
 ```
+
+Top-level assignments create **global** variables visible to all functions. Assignments inside a function create **local** variables unless the name is already a global.
 
 ## Built-in functions
 
@@ -64,6 +66,8 @@ end
 main() // 10
 ```
 
+Functions are hoisted: a function may be called before its declaration. Nested functions are **not supported** (compile-time error).
+
 ## Conditions
 
 ```tokype
@@ -94,7 +98,13 @@ end
 for i = 1, 10, 2:
    print(i) // 1, 3, 5, 7, 9
 end
+
+for i = 10, 1, -1:
+   print(i) // 10, 9, 8, 7, 6, 5, 4, 3, 2, 1
+end
 ```
+
+`step` must be an integer or float **literal** (not a variable or expression).
 
 ## Lists and dictionaries
 
@@ -104,6 +114,20 @@ print(a.[1]) // 20
 
 b = {10 :: "10", "20" :: "20"}
 print(b.["20"]) // 20
+
+print([1, 2] == [1, 2])         // true (deep equality)
+print({"a" :: 1} == {"a" :: 1}) // true
+```
+
+## Slicing
+
+```tokype
+a = [1, 2, 3, 4, 5]
+
+print(a.[..3])  // [1, 2, 3]
+print(a.[2..])  // [3, 4, 5]
+print(a.[..])   // [1, 2, 3, 4, 5]
+print(a.[1..3]) // [2, 3]
 ```
 
 ## Operators
@@ -207,6 +231,60 @@ end
 main()
 ```
 
+## Built-in libraries
+
+```tokype
+include "math"
+include "strings"
+include "os"
+include "file"
+include "time"
+include "random"
+include "crypto"
+
+print(math.pi)                // 3.141592653589793
+print(math.sqrt(16))          // 4
+print(strings.upper("hello")) // HELLO
+```
+
+| Library | Examples |
+|---|---|
+| `math` | `math.sin`, `math.cos`, `math.sqrt`, `math.pi`, `math.e` |
+| `strings` | `strings.upper`, `strings.lower`, `strings.trim`, `strings.replace` |
+| `os` | `os.getenv`, `os.setenv`, `os.hostname`, `os.getwd` |
+| `file` | `file.read`, `file.write`, `file.exists`, `file.remove` |
+| `time` | `time.now`, `time.format`, `time.unix` |
+| `random` | `random.int`, `random.int_range`, `random.float` |
+| `crypto` | `crypto.md5`, `crypto.sha256`, `crypto.base64_encode` |
+| `conv` | `conv.to_i32`, `conv.from_i32`, `conv.to_string`, `conv.from_string` |
+
+## FFI
+
+```tokype
+include "conv"
+ffi.load("./libmylib.so")
+
+# Simple
+r = ffi.call_int("add", 2, 3)           // 5
+s = ffi.call_string("greet", "world")   // Hello, world!
+
+# Precise
+a = conv.to_i64(2)
+b = conv.to_i64(3)
+r_ptr = ffi.call_raw("add", a, b)
+r = conv.from_i64(r_ptr)                // 5
+
+# Low-level
+ptr = ffi.writeString("hello")
+r_ptr = ffi.call_raw("greet", ptr)
+s = ffi.readString(r_ptr)
+ffi.freeString(ptr)
+```
+
+Supported converters: `to_i8`, `to_i16`, `to_i32`, `to_i64`, `to_u8`, `to_u16`, `to_u32`, `to_u64`, `to_f32`, `to_f64`, `to_bool`, `to_string`, and matching `from_*` functions.
+
+**Safety:** FFI is not sandboxed. Invalid pointers cause segfaults. String length is capped at 1 MB.
+
 ## String and list operations
 
 ```tokype
@@ -220,6 +298,41 @@ print("hello" - "lo") // he
 print([1, 2, 3] - 2)          // [1, 3]
 print([1, 2, 2, 3] - [2, 3])  // [1]
 ```
+
+## Configuration
+
+`TokypeHelper.json` in the script directory:
+
+```json
+{
+  "limit": 50000000,
+  "mem": 0,
+  "max_depth": 10000,
+  "libs": ["testlib"]
+}
+```
+
+- `limit` — max VM instructions.
+- `mem` — max heap in MB (0 = unlimited).
+- `max_depth` — max recursion depth (protects against stack overflow).
+- `libs` — libraries available for `include`.
+
+## Errors
+
+Compile-time errors are reported as:
+```
+line:col: error: message
+```
+Runtime errors are reported as:
+```
+Runtime error: message
+```
+
+with `exit status 1`.
+
+## String literals
+
+String literals do not currently support escape sequences (`\"`, `\n`, etc.). A backslash is a literal character.
 
 ## Documentation
 
