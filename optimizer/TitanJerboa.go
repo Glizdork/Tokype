@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"Tokype/ast"
+	"Tokype/bytecode"
 	"sync"
 )
 
@@ -38,23 +39,17 @@ func (o *Optimizer) Optimize(program *ast.Program, baseDir string) *ast.Program 
 	o.collectFunctions(program)
 	o.collectVarValues(program)
 
-	program = o.inlineFunctionCalls(program)
-	program = o.optimizeCollections(program).(*ast.Program)
-
-	o.constantFold(program)
-	o.substituteForBounds(program)
 	o.constantFold(program)
 
-	program = o.foldDynamicLoops(program).(*ast.Program)
-
-	program = o.foldFunctionCalls(program).(*ast.Program)
-
-	o.optimizeControlFlow(program)
 	o.removeDeadCode(program)
 
-	program = o.removeEmptyFunctions(program)
-
 	return program
+}
+
+func OptimizeBytecode(protos []*bytecode.FunctionProto) []*bytecode.FunctionProto {
+	protos = foldConstantsBytecode(protos)
+	protos = eliminateDeadCode(protos)
+	return protos
 }
 
 func (o *Optimizer) collectFunctions(node ast.Node) {

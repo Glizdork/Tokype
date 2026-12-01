@@ -12,6 +12,14 @@ func (o *Optimizer) foldLoopToFormula(forStmt *ast.ForStatement) ast.Node {
 		return nil
 	}
 
+	if assign.Name == nil {
+		return nil
+	}
+
+	if v, exists := o.varValues[assign.Name.Value]; !exists || v == nil {
+		return nil
+	}
+
 	infix, ok := assign.Value.(*ast.InfixExpression)
 	if !ok {
 		return nil
@@ -35,8 +43,15 @@ func (o *Optimizer) foldLoopToFormula(forStmt *ast.ForStatement) ast.Node {
 	step := int64(1)
 	if forStmt.Update != nil {
 		if updateInfix, ok := forStmt.Update.Value.(*ast.InfixExpression); ok {
-			if intLit, ok := updateInfix.Right.(*ast.IntegerLiteral); ok {
-				step = intLit.Value
+			switch r := updateInfix.Right.(type) {
+			case *ast.IntegerLiteral:
+				step = r.Value
+			case *ast.PrefixExpression:
+				if r.Operator == "-" {
+					if intLit, ok := r.Right.(*ast.IntegerLiteral); ok {
+						step = -intLit.Value
+					}
+				}
 			}
 		}
 	}
@@ -246,6 +261,14 @@ func (o *Optimizer) tryDynamicFormula(forStmt *ast.ForStatement) ast.Node {
 
 	assign, ok := forStmt.Body.Statements[0].(*ast.AssignStatement)
 	if !ok {
+		return nil
+	}
+
+	if assign.Name == nil {
+		return nil
+	}
+
+	if v, exists := o.varValues[assign.Name.Value]; !exists || v == nil {
 		return nil
 	}
 

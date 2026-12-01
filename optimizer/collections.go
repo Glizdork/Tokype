@@ -49,6 +49,10 @@ func (o *Optimizer) optimizeListCreation(forStmt *ast.ForStatement) ast.Node {
 		return forStmt
 	}
 
+	if forStmt.Step != nil {
+		return forStmt
+	}
+
 	call, ok := assign.Value.(*ast.CallExpression)
 	if !ok {
 		return forStmt

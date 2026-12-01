@@ -70,7 +70,7 @@ func (o *Optimizer) simplifyIf(ifExpr *ast.IfExpression) ast.Node {
 	result := evaluator.Eval(ifExpr.Condition, tempEnv)
 
 	if result.Type == value.ValBool && !o.hasVariables(ifExpr.Condition) {
-		if result.Bool {
+		if result.Bool() {
 			if ifExpr.Consequence != nil {
 				return ifExpr.Consequence
 			}
@@ -81,7 +81,7 @@ func (o *Optimizer) simplifyIf(ifExpr *ast.IfExpression) ast.Node {
 					return ifExpr
 				}
 				elifResult := evaluator.Eval(elif.Condition, tempEnv)
-				if elifResult.Type == value.ValBool && elifResult.Bool && !o.hasVariables(elif.Condition) {
+				if elifResult.Type == value.ValBool && elifResult.Bool() && !o.hasVariables(elif.Condition) {
 					if elif.Consequence != nil {
 						return elif.Consequence
 					}
@@ -149,7 +149,7 @@ func (o *Optimizer) simplifyWhile(whileStmt *ast.WhileStatement) ast.Node {
 	result := evaluator.Eval(whileStmt.Condition, tempEnv)
 
 	if result.Type == value.ValBool && !o.hasVariables(whileStmt.Condition) {
-		if !result.Bool {
+		if !result.Bool() {
 			return &ast.BlockStatement{Statements: []ast.Node{}}
 		}
 	}

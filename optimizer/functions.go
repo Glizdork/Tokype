@@ -27,10 +27,6 @@ func (o *Optimizer) foldFunctionCalls(node ast.Node) ast.Node {
 
 	case *ast.AssignStatement:
 		if call, ok := n.Value.(*ast.CallExpression); ok {
-			if result := o.optimizeRecursive(call); result != nil {
-				n.Value = result
-				return n
-			}
 			if ident, ok := call.Function.(*ast.Identifier); ok {
 				if fn, exists := o.functions[ident.Value]; exists {
 					if result := o.evaluatePureFunction(fn, call.Arguments); result != nil {
@@ -46,95 +42,7 @@ func (o *Optimizer) foldFunctionCalls(node ast.Node) ast.Node {
 	}
 }
 
-func (o *Optimizer) optimizeRecursive(call *ast.CallExpression) ast.Expression {
-	if len(call.Arguments) != 1 {
-		return nil
-	}
-
-	ident, ok := call.Function.(*ast.Identifier)
-	if !ok {
-		return nil
-	}
-
-	fn, exists := o.functions[ident.Value]
-	if !exists {
-		return nil
-	}
-
-	arg, ok := call.Arguments[0].(*ast.IntegerLiteral)
-	if !ok {
-		return nil
-	}
-
-	if !o.isFibonacci(fn) {
-		return nil
-	}
-
-	n := arg.Value
-	if n < 0 || n > 92 {
-		return nil
-	}
-
-	a, b := int64(0), int64(1)
-	for i := int64(0); i < n; i++ {
-		a, b = b, a+b
-	}
-
-	return &ast.IntegerLiteral{Value: a}
-}
-
-func (o *Optimizer) isFibonacci(fn *ast.FunctionStatement) bool {
-	if fn.Body == nil {
-		return false
-	}
-	return o.matchesFibonacciPattern(fn.Body, fn.Name.Value)
-}
-
-func (o *Optimizer) matchesFibonacciPattern(node ast.Node, name string) bool {
-	block, ok := node.(*ast.BlockStatement)
-	if !ok || len(block.Statements) != 1 {
-		return false
-	}
-
-	ifExpr, ok := block.Statements[0].(*ast.IfExpression)
-	if !ok {
-		return false
-	}
-
-	cond, ok := ifExpr.Condition.(*ast.InfixExpression)
-	if !ok || cond.Operator != "<" {
-		return false
-	}
-
-	ifExprElse := ifExpr.Else
-	if ifExprElse == nil || len(ifExprElse.Statements) != 1 {
-		return false
-	}
-
-	ret, ok := ifExprElse.Statements[0].(*ast.ReturnStatement)
-	if !ok {
-		return false
-	}
-
-	infix, ok := ret.Value.(*ast.InfixExpression)
-	if !ok || infix.Operator != "+" {
-		return false
-	}
-
-	leftCall, ok1 := infix.Left.(*ast.CallExpression)
-	rightCall, ok2 := infix.Right.(*ast.CallExpression)
-
-	if !ok1 || !ok2 {
-		return false
-	}
-
-	leftIdent, ok1 := leftCall.Function.(*ast.Identifier)
-	rightIdent, ok2 := rightCall.Function.(*ast.Identifier)
-
-	return ok1 && ok2 && leftIdent.Value == name && rightIdent.Value == name
-}
-
-func (o *Optimizer) evaluatePureFunction(fn *ast.FunctionStatement, args []ast.Expression) ast.Expression {
+func (o *Optimizer) evaluatePureFunction(fn *ast.FunctionStatement, args []ast.Expression) (result ast.Expression) {
 	if len(args) != len(fn.Parameters) {
 		return nil
 	}
@@ -145,7 +53,7 @@ func (o *Optimizer) evaluatePureFunction(fn *ast.FunctionStatement, args []ast.E
 		}
 	}
 
-	if o.hasSideEffectsInFunction(fn) {
+	if o.hasSideEffectsInFunctionWith(fn, make(map[string]bool)) {
 		return nil
 	}
 
@@ -159,9 +67,18 @@ func (o *Optimizer) evaluatePureFunction(fn *ast.FunctionStatement, args []ast.E
 		env.Set(param.Value, val)
 	}
 
-	result := evaluator.Eval(fn.Body, env)
+	defer func() {
+		if r := recover(); r != nil {
+			if signal, ok := r.(evaluator.ReturnSignal); ok {
+				result = o.valueToLiteral(signal.Value)
+				return
+			}
+			result = nil
+		}
+	}()
 
-	return o.valueToLiteral(result)
+	evaluator.Eval(fn.Body, env)
+	return nil
 }
 
 func (o *Optimizer) hasRecursion(fn *ast.FunctionStatement) bool {
@@ -231,51 +148,4 @@ func (o *Optimizer) isConstantExpr(expr ast.Expression) bool {
 	default:
 		return false
 	}
-}
-
-func (o *Optimizer) hasSideEffectsInFunction(fn *ast.FunctionStatement) bool {
-	if fn.Body == nil {
-		return false
-	}
-	return o.hasSideEffectsInNode(fn.Body)
-}
-
-func (o *Optimizer) hasSideEffectsInNode(node ast.Node) bool {
-	switch n := node.(type) {
-	case *ast.BlockStatement:
-		for _, s := range n.Statements {
-			if o.hasSideEffectsInNode(s) {
-				return true
-			}
-		}
-	case *ast.CallExpression:
-		if ident, ok := n.Function.(*ast.Identifier); ok {
-			if o.hasSideEffects(ident.Value) {
-				return true
-			}
-		}
-	case *ast.AssignStatement:
-		return o.hasSideEffectsInNode(n.Value)
-	case *ast.IfExpression:
-		if o.hasSideEffectsInNode(n.Consequence) {
-			return true
-		}
-		for _, alt := range n.Alternative {
-			if o.hasSideEffectsInNode(alt.Consequence) {
-				return true
-			}
-		}
-		if n.Else != nil {
-			return o.hasSideEffectsInNode(n.Else)
-		}
-	case *ast.ReturnStatement:
-		if n.Value != nil {
-			return o.hasSideEffectsInNode(n.Value)
-		}
-	case *ast.ForStatement:
-		return o.hasSideEffectsInNode(n.Body)
-	case *ast.WhileStatement:
-		return o.hasSideEffectsInNode(n.Body)
-	}
-	return false
 }

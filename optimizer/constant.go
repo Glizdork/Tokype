@@ -299,10 +299,14 @@ func (o *Optimizer) evaluateConstant(expr ast.Expression) ast.Expression {
 		return expr
 	}
 
+	if o.hasSideEffectsInExpr(expr) {
+		return expr
+	}
+
 	tempEnv := evaluator.NewEnvironment()
 	result := evaluator.Eval(expr, tempEnv)
 
-	if result.IsNil() {
+	if result.IsNil() || result.IsNull() {
 		return expr
 	}
 

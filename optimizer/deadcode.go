@@ -54,7 +54,7 @@ func (o *Optimizer) removeDeadCode(node ast.Node) ast.Node {
 		tempEnv := evaluator.NewEnvironment()
 		result := evaluator.Eval(n.Condition, tempEnv)
 
-		if result.Type == value.ValBool && !result.Bool && !o.hasVariables(n.Condition) {
+		if result.Type == value.ValBool && !result.Bool() && !o.hasVariables(n.Condition) {
 			if n.Else != nil {
 				return o.removeDeadCode(n.Else)
 			}
@@ -84,8 +84,15 @@ func (o *Optimizer) removeDeadCode(node ast.Node) ast.Node {
 					initVal, _ := initResult.ToFloat64()
 					endVal, _ := endResult.ToFloat64()
 
-					if initVal > endVal {
-						return &ast.BlockStatement{Statements: []ast.Node{}}
+					switch condition.Operator {
+					case "<=":
+						if initVal > endVal {
+							return &ast.BlockStatement{Statements: []ast.Node{}}
+						}
+					case ">=":
+						if initVal < endVal {
+							return &ast.BlockStatement{Statements: []ast.Node{}}
+						}
 					}
 				}
 			}
@@ -107,7 +114,7 @@ func (o *Optimizer) removeDeadCode(node ast.Node) ast.Node {
 		tempEnv := evaluator.NewEnvironment()
 		result := evaluator.Eval(n.Condition, tempEnv)
 
-		if result.Type == value.ValBool && !result.Bool && !o.hasVariables(n.Condition) {
+		if result.Type == value.ValBool && !result.Bool() && !o.hasVariables(n.Condition) {
 			return &ast.BlockStatement{Statements: []ast.Node{}}
 		}
 
