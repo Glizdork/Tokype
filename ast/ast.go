@@ -192,16 +192,21 @@ func (ll *ListLiteral) String() string {
 	return out.String()
 }
 
+type MapPair struct {
+	Key   Expression
+	Value Expression
+}
+
 type MapLiteral struct {
-	Pairs map[Expression]Expression
+	Pairs []MapPair
 }
 
 func (ml *MapLiteral) expressionNode() {}
 func (ml *MapLiteral) String() string {
 	var out bytes.Buffer
 	pairs := []string{}
-	for key, val := range ml.Pairs {
-		pairs = append(pairs, key.String()+" :: "+val.String())
+	for _, p := range ml.Pairs {
+		pairs = append(pairs, p.Key.String()+" :: "+p.Value.String())
 	}
 	out.WriteString("{")
 	out.WriteString(strings.Join(pairs, ", "))
