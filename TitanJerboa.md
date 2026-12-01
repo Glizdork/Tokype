@@ -1,107 +1,67 @@
 # TitanJerboa
 
-**TitanJerboa** (*Titan* — powerful, *Jerboa* — a fast little rodent) is the static AST optimizer for the Tokype programming language. It executes prior to runtime evaluation, rewriting and simplifying the Abstract Syntax Tree (AST) to eliminate redundant computations and reduce algorithmic complexity.
+**TitanJerboa** is an AST optimizer for the Tokype language. The name: **Titan** (powerful) + **Jerboa** (a fast little rodent). It runs before execution: it rewrites the AST so the program computes faster — **safely**.
 
----
+**Design principle**: TitanJerboa is deliberately conservative. It only applies optimizations that are provably safe. Aggressive loop folding and pure-function pre-evaluation were removed in 0.0.4 because they were a source of silent-corruption bugs.
 
-## Optimization Passes & Features
+## What it does
 
-### 1. Loop Folding (Closed-Form Formula Replacement)
-TitanJerboa analyzes `for` loops and replaces supported accumulation patterns with closed-form mathematical formulas, reducing time complexity from **$O(n)$ to $O(1)$**.
-
-* **Static Loop Folding:** Evaluates constant-bound loops directly at optimization time.
-  ```tokype
-  for i = 1, 1000000: sum = sum + i end
-  // Rewritten to: sum = 500000500000
-  ```
-* **Dynamic Loop Folding:** When bounds depend on runtime values (e.g., `input()`), TitanJerboa injects the closed-form formula directly into the AST.
-  ```tokype
-  n = input()
-  for i = 1, n: sum = sum + i end
-  // Rewritten to: sum = n * (n + 1) / 2
-  ```
-* **Supported Patterns:** `sum i`, `sum i*i`, `sum i*i*i`, `prod i`, `sum k`, `sum k*i`, custom step increments (`for i = 1, n, 2`), and reverse steps.
-
-### 2. List Allocation Folding (`repeat`)
-Loops that sequentially populate a list with a constant value are collapsed into a single `repeat` call ($O(n) \rightarrow O(1)$):
-
+**Constant folding** — evaluates constant expressions at optimization time:
 ```tokype
-arr = []
-for i = 1, 1000000:
-    push(arr, 42)
-end
-// Rewritten to: arr = repeat(42, 1000000)
+x = 7 + 6 + 5   // x = 18
 ```
 
-* **Trigger Conditions:** The loop body contains strictly one `push` call targeting the same list, the pushed value is a constant, and loop bounds are static constants. (Does not trigger if the value depends on the loop counter, e.g., `push(arr, i * 2)`).
-* **Adaptive Memory Representation:**
-  * `count <= 100,000` → allocates a standard mutable `ListObject` (supports `push`, `pop`, indexing).
-  * `count > 100,000` → returns a lazy `RepeatObject` to preserve memory while maintaining $O(1)$ indexing.
+**Dead code elimination** — removes unreachable code:
+```tokype
+if false:
+    print("never")   // removed
+end
 
-### 3. Function Optimizations
-* **Recursion Memoization & Iterative Evaluation:** Recursive functions invoked with constant arguments are evaluated iteratively during the AST optimization phase:
-  ```tokype
-  fib(92)   // Evaluated to 7540113804746346429 in 0s
-  ```
-* **Pure Function Pre-Evaluation:** Side-effect-free functions called with constant arguments are resolved ahead of execution (`square(5)` $\rightarrow$ `25`).
-* **Function Inlining:** Embeds small function bodies directly at call sites with argument substitution to eliminate call overhead.
+while false:
+    print("never")   // removed
+end
+```
 
-### 4. Constant Folding, Algebraic Simplification & DCE
-* **Constant Folding & Loop Bound Substitution:** Evaluates static expressions (`7 + 6 + 5` $\rightarrow$ `18`) and propagates known variables into `for` loop bounds.
-* **Algebraic Identities:**
+**Namespace resolution** — expands `include` directives, prefixes imported functions and globals with the namespace name.
 
-  | Original Expression | Simplified AST |
-  | :--- | :--- |
-  | `x - x` | `0` |
-  | `x / x` | `1` |
-  | `(x * y) / y` | `x` |
-  | `x * 0` | `0` |
-  | `x * 1` | `x` |
-  | `x + 0` | `x` |
-* **Dead Code Elimination (DCE):** Strips no-op assignments (`x = x`, `x = x + 0`), simplifies zero multiplications (`x = x * 0` $\rightarrow$ `x = 0`), and removes unreachable branches or empty functions.
+## Pass order
 
----
+1. `resolveIncludes` — expand `include` directives (namespace prefixing, cycle guard)
+2. `collectFunctions` + `collectVarValues` — gather functions and constant assignments
+3. `constantFold` — constant folding, dead-code cleanup within expressions
+4. `removeDeadCode` — remove unreachable statements
 
-## Optimization Pipeline (Pass Order)
+After the AST optimizer, two bytecode passes run:
 
-TitanJerboa executes a deterministic 10-stage pass pipeline over the AST:
+5. `foldConstantsBytecode` — folds `LoadInt a; LoadInt b; Add` into `LoadInt (a+b)`
+6. `eliminateDeadCode` — removes unreachable instructions and correctly remaps jump targets
 
-| Stage | Pass Name | Purpose |
-| :--- | :--- | :--- |
-| **1** | `resolveIncludes` | Expands `include` directives into a unified AST |
-| **2** | `collectFunctions` + `collectTypes` | Indexes user-defined functions and type declarations |
-| **3** | `inlineFunctionCalls` | Inlines eligible function calls at call sites |
-| **4** | `constantFold` | First pass of constant expression evaluation |
-| **5** | `substituteForBounds` | Propagates constant variables into `for` loop boundaries |
-| **6** | `constantFold` | Second pass to fold expressions exposed after bound substitution |
-| **7** | `foldDynamicLoops` | Replaces symbolic loops with closed-form AST formulas |
-| **8** | `foldFunctionCalls` | Pre-evaluates pure functions and memoized recursive calls |
-| **9** | `optimizeControlFlow` / `removeDeadCode` | Eliminates dead branches and redundant assignments |
-| **10** | `removeEmptyFunctions` | Strips unused/empty function declarations |
+## What was removed in 0.0.4
 
----
+The following passes existed in 0.0.3 but were **removed** because they produced incorrect results:
 
-## Benchmarks
+| Removed pass | Why |
+|---|---|
+| `foldDynamicLoops` | Replaced loops with formulas like `n*(n+1)/2`. Incorrect for loops with side effects, non-unit steps, or non-trivial bodies. |
+| `foldLoopToFormula` | Same as above; also had false positives on `for` with `step < 0`. |
+| `foldFunctionCalls` (`isFibonacci`) | Matched any `f(n) + f(0)` pattern and replaced it with `fib(n)`, producing wrong results. |
+| `optimizeCollections` (`optimizeListCreation`) | Ignored `Step` in `for` loops, turning `for i = 10, 0, -1: push(...)` into `repeat(..., -9)` → runtime error. |
+| `substituteForBounds` | Rarely beneficial, sometimes changed semantics. |
+| `optimizeControlFlow` (`simplifyFor`, `simplifyIf`) | Could rewrite loops in ways that broke with the new `globals` model. |
+| `removeEmptyFunctions` | Removed functions that were still callable. |
 
-Even as a pure tree-walking AST interpreter without compilation, Tokype outperforms AOT-compiled languages on closed-form mathematical workloads by eliminating the loop execution phase entirely:
+All of the above may return in future releases once they are proven correct.
 
-| Benchmark | Tokype | C++ (`-O3`) | Python 3 |
-| :--- | :---: | :---: | :---: |
-| `sum i` ([example/benchmark.tp](example/benchmark.tp)) | **~0 sec** | **~0 sec** | ~0.5 sec |
-| `fib(92)` ([example/fib.tp](example/fib.tp)) | **~0 sec** | Timeout | Timeout |
-| `prod i` (`n = 20`, [example/prod.tp](example/prod.tp)) | **~0 sec** | **~0 sec** | **~0 sec** |
+## What `constantFold` does **not** evaluate
 
----
+- Expressions containing variables (`hasVariables`)
+- Expressions containing user function calls (`hasUserFunctionCalls`)
+- Expressions containing side effects (`hasSideEffectsInExpr` — `print`, `input`, `push`, `pop`, `ffi.load`, `ffi.call_*`)
+- Expressions that evaluate to `null` or `nil` (since 0.0.4 — to avoid hiding panics like `null + 1`)
 
-## Known Limitations
+If evaluation would panic (e.g. `1 / 0`), the expression is left unchanged and the error surfaces at runtime with a proper diagnostic — never at compile time.
 
-* **Type Coercion in Loop Folding:** String concatenation patterns inside supported accumulation loops may fold numerically (e.g., `"base" + i` $\rightarrow$ `"base55"`).
-* **Integer Overflow:** Closed-form arithmetic relies on 64-bit signed integers (`int64`) and does not automatically promote to arbitrary-precision `BigInt`.
-* **Pattern Coverage:** Complex loop bodies with nested conditionals, mutations of external state, or non-polynomial recurrences fall back to standard AST interpretation.
+## Documentation
 
----
-
-## Related Documentation
-
-* [README.md](README.md) — project overview, installation, and CLI usage.
-* [SPEC.md](SPEC.md) — full language syntax reference with examples.
+- [**README.md**](README.md) — overview and quick start
+- [**SPEC.md**](SPEC.md) — full syntax reference with examples
