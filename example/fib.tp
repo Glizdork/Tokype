@@ -6,7 +6,7 @@ funct fib(x):
     end
 end
 start = get_time()
-a = fib(92)
+a = fib(30)
 stop = get_time()
 print(stop-start + " sec.")
 print(a)
