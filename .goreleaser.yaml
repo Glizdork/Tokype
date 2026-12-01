@@ -15,6 +15,7 @@ builds:
       - arm64
     ldflags:
       - -s -w
+
   - id: tokyport
     main: ./Tokyport
     binary: tokyport
@@ -29,13 +30,25 @@ builds:
       - arm64
     ldflags:
       - -s -w
-  
+
 archives:
-  - format: tar.gz
+  - id: default
+    ids:
+      - tokype
+      - tokyport
+    format: tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
         format: zip
+    files:
+      - README.md
+      - License
+      - TitanJerboa.md
+      - SPEC.md
+      - CONTRIBUTING.md
+      - example/*
+      - assets/logo.png
 
 checksum:
   name_template: "checksums.txt"
