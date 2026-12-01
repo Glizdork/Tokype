@@ -14,82 +14,105 @@
 
 ---
 
-## About Tokype
+# Tokype programming language
 
-**Tokype** is an interpreted programming language written in Go, designed to combine readable, beginner-friendly syntax with high execution speed.
+**Version**: 0.0.4
 
-Unlike traditional tree-walking interpreters that blindly execute every loop iteration at runtime, Tokype passes your code through **TitanJerboa** — a built-in static AST optimizer that folds predictable loops, pre-evaluates pure functions, and turns $O(n)$ bottlenecks into $O(1)$ mathematical formulas before execution even begins.
+Creator: Glizdork.
 
-### Key Highlights
-* **TitanJerboa AST Optimizer** — automatically collapses summation/product loops, recursive functions (`fib(92)` in 0s), and list allocations (`repeat`) prior to runtime.
-* **Soft Typing** — pragmatic type coercion where expressions like `"x = " + 5` work naturally without boilerplate casts.
-* **Expressive Operators** — intuitive operations on strings and lists, such as `"hello" - "l"` or ` [1, 2] * 3`.
-* **Modularity & Namespaces** — clean code organization via `include` directives, namespaces, and built-in standard modules.
-* **Lightweight & Portable** — zero external runtime dependencies; distributed as a single standalone binary.
+The license is located in the same folder as the executable file. It is recommended to review the license before use.
 
----
+## What is Tokype?
 
-## Quick Look
+Tokype is a simple, fast programming language with:
+
+- **Soft typing** — `"x = " + 5` works
+- **TitanJerboa** — safe AST optimizer (constant folding, dead code elimination, namespace resolution)
+- **Unique operators** — `"hello" - "l"`, `[1, 2] * 3`, deep equality for lists and maps
+- **Include** + namespaces
+- **FFI** — call native libraries (`.so` / `.dll` / `.dylib`)
+- **Library manager** — `tokyport` for installing libraries from GitHub
+- **Stable core** — all errors reported as `file:line:col: error: ...`
+
+## Quick start
 
 ```tokype
 funct main():
-    // Soft typing & expressive operators
-    greeting = "Hello, world!!!" - "!"
-    print(greeting)
-
-    // TitanJerboa optimizes this O(n) loop into a single O(1) formula
-    sum = 0
-    for i = 1, 1000000:
-        sum = sum + i
-    end
-    print("Sum = " + sum)
+    print("Hello, world!")
 end
 
 main()
 ```
 
----
+Or simply:
 
-## Installation
-
-### Option 1: Pre-built Binaries (Recommended)
-1. Download the archive for your OS (Linux, Windows, or macOS) from the [Releases](https://github.com) page.
-2. Extract the archive and add the `tokype` binary to your system `PATH`.
-
-> **Note:** The `License` file is included inside the release archive. Please review it before use.  
-> **Windows Users:** Because release binaries are currently unsigned, Windows Defender SmartScreen may occasionally flag the executable as a false positive. You can verify file integrity against `checksums.txt` in the release assets or build directly from source.
-
-### Option 2: Build from Source (requires Go)
-```bash
-go install ://github.com
+```tokype
+print("Hello, world!")
 ```
 
----
-
-## CLI Usage
+## CLI commands
 
 | Command | Description |
-| :--- | :--- |
-| `tokype <file>.tp` | Execute a Tokype script |
-| `tokype ast <file>.tp` | Print the parsed & optimized AST |
-| `tokype version` | Display the installed Tokype version |
-| `tokype help` | Show CLI usage instructions |
-| `tokype license` | Display the BSD-3-Clause license |
+|---------|-------------|
+| `tokype <file>.tp` | Run script |
+| `tokype ast <file>.tp` | Show AST |
+| `tokype bc <file>.tp` | Show bytecode |
+| `tokype version` | Show version |
+| `tokype help` | Show help |
+| `tokype license` | Show license |
 
----
+## FFI
+
+```tokype
+include "conv"
+ffi.load("./libmylib.so")
+
+# Simple
+r = ffi.call_int("add", 2, 3)           // 5
+s = ffi.call_string("greet", "world")   // Hello, world!
+
+# Precise
+a = conv.to_i64(2)
+b = conv.to_i64(3)
+r_ptr = ffi.call_raw("add", a, b)
+r = conv.from_i64(r_ptr)                // 5
+```
+
+FFI is **not sandboxed**. Do not load untrusted `.so` / `.dll` files. Invalid pointers cause segfaults. String length is capped at 1 MB.
+
+## Library manager
+
+```bash
+tokyport init                    # create TokypeHelper.json
+tokyport search <query>          # search GitHub for libraries
+tokyport install <owner>/<repo>  # install a specific repository
+tokyport list                    # list installed libraries
+tokyport update                  # update all installed libraries
+tokyport remove <name>           # remove a library
+```
+
+Libraries are imported with `include "name"` and resolved from the local cache directory.
+
+## Configuration
+
+`TokypeHelper.json` in the script directory:
+
+```json
+{
+  "limit": 50000000,
+  "mem": 0,
+  "max_depth": 10000,
+  "libs": ["testlib"]
+}
+```
+
+## Stability
+
+Tokype **0.0.4** ships with a **stable core**. The lexer, parser, optimizer, compiler, and VM do not crash on valid or invalid programs; all errors are reported as diagnostics with `line:col`.
 
 ## Documentation
 
-* [**SPEC.md**](SPEC.md) — complete language specification, syntax rules, and built-in functions.
-* [**TitanJerboa.md**](TitanJerboa.md) — technical breakdown of the AST optimizer passes and benchmarks.
-* [**SECURITY.md**](SECURITY.md) — security model and private vulnerability reporting.
-* [**CONTRIBUTING.md**](CONTRIBUTING.md) — how to contribute to the project.
+- [**SPEC.md**](SPEC.md) — full syntax reference with examples
+- [**TitanJerboa.md**](TitanJerboa.md) — optimizer description
 
----
-
-## License
-
-Tokype is open-source software licensed under the [BSD-3-Clause License](License).  
-Created by [Glizdork](https://github.com).
-
-**Good luck!** 
+Good luck!
