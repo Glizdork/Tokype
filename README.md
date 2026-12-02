@@ -32,7 +32,7 @@ Tokype is a simple, fast programming language with:
 - **Include** + namespaces
 - **FFI** — call native libraries (`.so` / `.dll` / `.dylib`)
 - **Library manager** — `tokyport` for installing libraries from GitHub
-- **Stable core** — all errors reported as `file:line:col: error: ...`
+- **Stable core** — all errors reported as `line:col: error: ...`
 
 ## Quick start
 
