@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'Tokype_v*'
+      - 'v*'
   workflow_dispatch:
 
 permissions:
